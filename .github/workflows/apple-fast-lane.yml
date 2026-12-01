@@ -1,0 +1,58 @@
+name: Compile isolated Apple native components
+on:
+  push:
+    branches: ['apple-ci/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: apple-fast-links-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.47.4'
+          cache: true
+      - name: Require the actual WiFiAware SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
+          python3 -c 'import sys; assert int(sys.argv[1].split(".")[0]) >= 26, "An iOS 26 SDK is required to compile the gated WiFiAware code"' "$sdk_version"
+      - name: Verify public allowlist and compile actual Swift sources
+        run: python3 tool/ci/apple_native_ci.py build
+      - name: Verify private file creation on macOS and compile the iOS fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          DARWIN_MODE_FIXTURE=$(mktemp -d "$RUNNER_TEMP/darwin-mode.XXXXXXXX")
+          trap 'rm -rf -- "$DARWIN_MODE_FIXTURE"' EXIT
+          export DARWIN_MODE_FIXTURE
+          python3 - <<'PY_FIXTURE'
+          from base64 import b64decode
+          from hashlib import sha256
+          from io import BytesIO
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          payload = b64decode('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', validate=True)
+          assert sha256(payload).hexdigest() == 'aeb6f03dbb519b3cc185b5b9eb604a591369a899e13e9220be733006c047329c'
+          expected = ['README.md', 'pubspec.yaml', 'pubspec.lock', 'lib/main.dart', 'run_on_darwin.sh']
+          base = Path(os.environ['DARWIN_MODE_FIXTURE'])
+          assert base.is_dir() and not any(base.iterdir())
+          with ZipFile(BytesIO(payload)) as archive:
+              assert archive.namelist() == expected
+              for name in expected:
+                  output = base / name
+                  output.parent.mkdir(exist_ok=True, parents=True)
+                  with output.open('xb') as stream:
+                      stream.write(archive.read(name))
+          PY_FIXTURE
+          sh "$DARWIN_MODE_FIXTURE/run_on_darwin.sh"
