@@ -4,18 +4,14 @@ permissions: { contents: read }
 jobs:
   probe:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: macOS
-        run: |
-          xcrun swiftc -g -swift-version 5 -parse-as-library -target arm64-apple-macos12.0 *.swift -o t-mac
-          SWIFT_BACKTRACE=enable=yes,color=no,threads=crashed ./t-mac 2>&1 | head -80; echo "rc ${PIPESTATUS[0]}"
-      - name: iOS simulator
-        if: always()
+      - name: Fresh iOS simulator, same command as the gate
         run: |
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k,v in sorted(d.items()) if 'iOS' in k for x in v if 'iPhone' in x['name']][-1])")
-          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" >/dev/null
-          xcrun swiftc -g -swift-version 5 -parse-as-library -sdk "$SDK" -target arm64-apple-ios16.0-simulator *.swift -o t-ios
-          xcrun simctl spawn "$ID" "$PWD/t-ios" 2>&1 | head -80; echo "rc ${PIPESTATUS[0]}"
+          xcrun --sdk iphonesimulator swiftc -sdk "$SDK" -swift-version 5 -warnings-as-errors -parse-as-library -target arm64-apple-ios15.0-simulator *.swift -o t-ios
+          read RT DT < <(xcrun simctl list -j devices available | python3 -c "import json,sys,re; d=json.load(sys.stdin)['devices']; print(*max((tuple(map(int,re.findall(r'iOS-([0-9-]+)',k)[0].split('-'))),k,x['deviceTypeIdentifier']) for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name'])[1:])")
+          echo "$RT $DT"; ID=$(xcrun simctl create probe "$DT" "$RT")
+          time xcrun simctl bootstatus "$ID" -b | tail -2
+          for n in 1 2 3; do echo "spawn $n"; ( time xcrun simctl spawn "$ID" "$PWD/t-ios" ) 2>&1 | grep -v "^$\|user\|sys" ; done
