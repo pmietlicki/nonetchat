@@ -3,19 +3,19 @@ on: { push: { branches: ['apple-ci/66-probe'] } }
 permissions: { contents: read }
 jobs:
   probe:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: macOS
         run: |
-          for f in red variants; do xcrun swiftc -parse-as-library $f.swift -o $f-mac; echo "== $f macOS"; ./$f-mac || echo "rc $?"; done
+          xcrun swiftc -g -swift-version 5 -parse-as-library -target arm64-apple-macos12.0 *.swift -o t-mac
+          SWIFT_BACKTRACE=enable=yes,color=no,threads=crashed ./t-mac 2>&1 | head -80; echo "rc ${PIPESTATUS[0]}"
       - name: iOS simulator
+        if: always()
         run: |
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k,v in sorted(d.items()) if 'iOS' in k for x in v if 'iPhone' in x['name']][-1])")
-          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID"
-          for f in red variants; do
-            xcrun swiftc -parse-as-library -sdk "$SDK" -target arm64-apple-ios16.0-simulator $f.swift -o $f-ios
-            echo "== $f iOS"; xcrun simctl spawn "$ID" "$PWD/$f-ios" || echo "rc $?"
-          done
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" >/dev/null
+          xcrun swiftc -g -swift-version 5 -parse-as-library -sdk "$SDK" -target arm64-apple-ios16.0-simulator *.swift -o t-ios
+          xcrun simctl spawn "$ID" "$PWD/t-ios" 2>&1 | head -80; echo "rc ${PIPESTATUS[0]}"
