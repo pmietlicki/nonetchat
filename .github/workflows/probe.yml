@@ -1,0 +1,21 @@
+name: Probe native text provider
+on: { push: { branches: ['apple-ci/66-probe'] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: macOS
+        run: |
+          for f in red variants; do xcrun swiftc -parse-as-library $f.swift -o $f-mac; echo "== $f macOS"; ./$f-mac || echo "rc $?"; done
+      - name: iOS simulator
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k,v in sorted(d.items()) if 'iOS' in k for x in v if 'iPhone' in x['name']][-1])")
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID"
+          for f in red variants; do
+            xcrun swiftc -parse-as-library -sdk "$SDK" -target arm64-apple-ios16.0-simulator $f.swift -o $f-ios
+            echo "== $f iOS"; xcrun simctl spawn "$ID" "$PWD/$f-ios" || echo "rc $?"
+          done
